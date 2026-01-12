@@ -2,6 +2,8 @@ import json
 import os
 import resource
 import time
+import traceback
+
 from pathlib import Path
 from typing import Any, cast
 
@@ -149,7 +151,17 @@ def mlx_distributed_init(
                 os.environ["MLX_IBV_DEVICES"] = coordination_file
                 os.environ["MLX_RANK"] = str(rank)
                 os.environ["MLX_JACCL_COORDINATOR"] = jaccl_coordinator
-                group = mx.distributed.init(backend="jaccl", strict=True)
+                try:
+                    group = mx.distributed.init(backend="jaccl", strict=True)
+                except RuntimeError as e:
+                    logger.warning(
+                        f"JACCL backend initialization failed (likely no InfiniBand support): {e}. "
+                        f"Falling back to ring backend: {traceback.format_exc()}"
+                    )
+                    # Fall back to ring backend if JACCL fails (e.g., on macOS without InfiniBand)
+                    os.environ.pop("MLX_IBV_DEVICES", None)
+                    os.environ.pop("MLX_JACCL_COORDINATOR", None)
+                    group = mx.distributed.init(backend="ring", strict=True)
 
         logger.info(f"Rank {rank} mlx distributed initialization complete")
 
